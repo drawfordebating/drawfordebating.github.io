@@ -159,17 +159,10 @@ footer { text-align:center; padding:24px; font-family:'DM Mono',monospace; font-
 
     <!-- TABBYCAT LINK (default) -->
     <div class="tab-content active" id="tab-link">
-      <div class="info-box">
-        <div class="ib-label">Smart Extraction</div>
-        <div class="hint" style="color:var(--ink)">
-          Tabbycat injects break data as <strong>window.vueData</strong> in the page source.
-          Fetched via CORS proxy — parses team names &amp; speaker names directly.
-        </div>
-      </div>
       <div class="field">
         <label>Tabbycat Break Page URL</label>
         <input type="text" id="tabbycatUrl" placeholder="https://manzar26.calicotab.com/Manzar_2026/break/teams/open/">
-        <div class="hint">https://[tournament].calicotab.com/[slug]/break/teams/[category]/</div>
+        <div class="hint">https://[tournament].calicotab.com/[slug]/...</div>
       </div>
       <div class="field" style="margin-top:4px">
         <label>Your Seed Number</label>
@@ -512,23 +505,56 @@ function extractTablesData(html) {
 }
 
 function teamsFromTables(tables) {
-  const teams=[];
+  const teams = [];
+
   for (const tbl of tables) {
-    for (const row of (tbl.data||[])) {
-      const cell = row.find(c => typeof c==='object' && c.class && c.class.includes('team-name'));
-      if (!cell||!cell.text) continue;
-      const name = decodeEntities(cell.text.trim());
+    for (const row of (tbl.data || [])) {
+
+      // Ensure row has at least 3 columns
+      if (!Array.isArray(row) || row.length < 3) continue;
+
+      const breakCell = row[1];     // Column 1 = Break
+      const teamCell  = row.find(c =>
+        typeof c === 'object' &&
+        c.class &&
+        c.class.includes('team-name')
+      );
+
+      if (!breakCell || !teamCell) continue;
+
+      const breakText = (breakCell.text || '').trim();
+
+      // Only allow strictly numeric Break values
+      if (!/^\d+$/.test(breakText)) continue;
+
+      const breakRank = parseInt(breakText, 10);
+      if (!breakRank) continue;
+
+      const name = decodeEntities(teamCell.text.trim());
+      if (!name) continue;
+
+      // Extract speakers
       let speakers = '';
-      const content = cell.popover?.content;
+      const content = teamCell.popover?.content;
       if (Array.isArray(content)) {
         const spk = content.find(c => c.text && !c.link);
         if (spk) speakers = decodeEntities(spk.text.trim());
       }
-      if (name) teams.push({name, speakers});
+
+      teams.push({
+        seed: breakRank,
+        name,
+        speakers
+      });
     }
-    if (teams.length>=4) break;
   }
-  return teams;
+
+  teams.sort((a, b) => a.seed - b.seed);
+
+  return teams.map(t => ({
+    name: t.name,
+    speakers: t.speakers
+  }));
 }
 
 function teamsFromRegex(html) {
@@ -606,6 +632,12 @@ async function fetchAndPredict() {
       method='regex fallback';
     }
 
+    console.log("==== DEBUG START ====");
+    console.log("Total extracted teams:", teams.length);
+    console.log("Team list:", teams);
+    console.log("VALID break sizes:", VALID);
+    console.log("==== DEBUG END ====");
+
     statusEl.innerHTML=pipelineHTML([
       {label:'Page fetched',state:'done'},
       {label:'Extracted via '+method,state:'done'},
@@ -616,9 +648,21 @@ async function fetchAndPredict() {
       'Only found '+teams.length+' team(s). The page may require login — try Manual Seeds.'
     );
     const n=teams.length;
-    if (!VALID.includes(n)) throw new Error(
-      'Found '+n+' teams — supported: '+VALID.join(', ')+'.'
-    );
+
+    if (!VALID.includes(n)) {
+      document.getElementById('results').innerHTML =
+        '<div class="error-msg">' +
+        'DEBUG:<br>' +
+        'Extracted team count: '+n+'<br>' +
+        'Teams:<br>' +
+        teams.map((t,i)=> (i+1)+'. '+t.name).join('<br>') +
+        '</div>';
+      return;
+    }
+
+    // if (!VALID.includes(n)) throw new Error(
+    //   'Found '+n+' teams — supported: '+VALID.join(', ')+'.'
+    // );
 
     const hasSpeakers=teams.some(t=>t.speakers);
     statusEl.innerHTML=pipelineHTML([
