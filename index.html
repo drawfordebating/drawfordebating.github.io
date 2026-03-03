@@ -1,0 +1,655 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>BP Draw Predictor</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@400;700;900&family=DM+Mono:wght@300;400;500&family=DM+Sans:wght@300;400;500&display=swap" rel="stylesheet">
+<style>
+*, *::before, *::after { box-sizing:border-box; margin:0; padding:0; }
+:root {
+  --ink:#0d0d0d; --paper:#f5f0e8; --cream:#ede8dc; --gold:#b8860b;
+  --red:#8b1a1a; --green:#2d7a2d; --muted:#6b6460; --border:#c8bfb0; --room-bg:#e8e2d8;
+}
+body { background:var(--paper); color:var(--ink); font-family:'DM Sans',sans-serif; min-height:100vh; }
+.topbar { height:4px; background:linear-gradient(90deg,var(--red) 0%,var(--gold) 50%,var(--red) 100%); }
+header { text-align:center; padding:48px 24px 32px; border-bottom:1px solid var(--border); }
+header::after { content:''; display:block; width:40px; height:2px; background:var(--gold); margin:16px auto 0; }
+.eyebrow { font-family:'DM Mono',monospace; font-size:11px; letter-spacing:.2em; text-transform:uppercase; color:var(--muted); margin-bottom:12px; }
+h1 { font-family:'Playfair Display',serif; font-size:clamp(28px,6vw,52px); font-weight:900; letter-spacing:-.02em; line-height:1.1; }
+h1 span { color:var(--gold); }
+.subtitle { margin-top:10px; color:var(--muted); font-size:15px; font-weight:300; }
+.container { max-width:900px; margin:0 auto; padding:40px 24px 80px; }
+.input-panel { background:var(--cream); border:1px solid var(--border); border-radius:2px; padding:32px; margin-bottom:32px; }
+.section-label { font-family:'DM Mono',monospace; font-size:10px; letter-spacing:.18em; text-transform:uppercase; color:var(--gold); margin-bottom:16px; display:flex; align-items:center; gap:8px; }
+.section-label::before { content:''; display:block; width:16px; height:1px; background:var(--gold); }
+.tabs { display:flex; margin-bottom:24px; border-bottom:1px solid var(--border); }
+.tab-btn { background:none; border:none; padding:10px 18px; cursor:pointer; font-family:'DM Mono',monospace; font-size:11px; letter-spacing:.1em; text-transform:uppercase; color:var(--muted); position:relative; transition:color .2s; white-space:nowrap; }
+.tab-btn.active { color:var(--ink); }
+.tab-btn.active::after { content:''; position:absolute; bottom:-1px; left:0; right:0; height:2px; background:var(--ink); }
+.tab-content { display:none; }
+.tab-content.active { display:block; }
+label { display:block; font-size:13px; color:var(--muted); margin-bottom:6px; }
+input[type="text"],input[type="number"],textarea,select {
+  width:100%; background:var(--paper); border:1px solid var(--border); border-radius:1px;
+  padding:10px 14px; font-family:'DM Mono',monospace; font-size:13px; color:var(--ink); outline:none; transition:border-color .2s;
+}
+input:focus,textarea:focus,select:focus { border-color:var(--gold); }
+textarea { resize:vertical; min-height:120px; line-height:1.6; }
+select { appearance:none; cursor:pointer; background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1l5 5 5-5' stroke='%236b6460' stroke-width='1.5' fill='none'/%3E%3C/svg%3E"); background-repeat:no-repeat; background-position:right 14px center; padding-right:36px; }
+.input-row { display:grid; grid-template-columns:1fr 1fr; gap:16px; margin-top:16px; }
+@media(max-width:560px){.input-row{grid-template-columns:1fr;}}
+.field { margin-bottom:16px; }
+.hint { font-size:11px; color:var(--muted); margin-top:5px; font-family:'DM Mono',monospace; line-height:1.7; }
+.btn-primary { background:var(--ink); color:var(--paper); border:none; padding:13px 28px; font-family:'DM Mono',monospace; font-size:12px; letter-spacing:.15em; text-transform:uppercase; cursor:pointer; transition:background .2s,transform .1s; border-radius:1px; }
+.btn-primary:hover { background:var(--gold); }
+.btn-primary:active { transform:scale(.98); }
+
+/* ── Result cards ── */
+.result-panel { animation:fadeIn .35s ease; }
+@keyframes fadeIn{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:translateY(0)}}
+.result-card { background:var(--cream); border:1px solid var(--border); border-radius:2px; padding:28px 32px; margin-bottom:20px; }
+.result-card.protected { border-left:3px solid var(--gold); }
+.result-card.active-room { border-left:3px solid var(--red); }
+.status-badge { display:inline-block; font-family:'DM Mono',monospace; font-size:10px; letter-spacing:.15em; text-transform:uppercase; padding:4px 10px; border-radius:1px; margin-bottom:14px; }
+.badge-protected { background:var(--gold); color:var(--paper); }
+.badge-debating { background:var(--red); color:var(--paper); }
+.badge-success { background:var(--green); color:var(--paper); }
+.round-name { font-family:'Playfair Display',serif; font-size:22px; font-weight:700; margin-bottom:6px; }
+.result-summary { font-size:15px; color:var(--muted); margin-bottom:20px; line-height:1.6; }
+.result-summary strong { color:var(--ink); font-weight:500; }
+
+/* ── Room display: 2×2 grid, text wraps ── */
+.room-display {
+  display:grid;
+  grid-template-columns:1fr 1fr;
+  gap:12px;
+  margin-top:16px;
+}
+
+.seed-slot {
+  background:var(--room-bg); border:1px solid var(--border); border-radius:2px;
+  padding:18px 14px 14px; text-align:center;
+  display:flex; flex-direction:column; align-items:center; gap:0;
+}
+.seed-slot.you { background:var(--ink); color:var(--paper); border-color:var(--ink); }
+
+.position-label {
+  font-family:'DM Mono',monospace; font-size:9px; letter-spacing:.15em; text-transform:uppercase;
+  color:var(--muted); margin-bottom:8px;
+}
+.seed-slot.you .position-label { color:#888; }
+
+/* speakers — biggest */
+.speakers {
+  font-family:'DM Sans',sans-serif; font-size:15px; font-weight:600; color:var(--ink);
+  line-height:1.35; word-break:break-word; overflow-wrap:anywhere; hyphens:auto;
+}
+.seed-slot.you .speakers { color:#fff; }
+
+/* team name — medium */
+.team-label {
+  font-family:'DM Mono',monospace; font-size:11px; color:var(--muted);
+  margin-top:5px; word-break:break-word; overflow-wrap:anywhere;
+  white-space:normal; line-height:1.4;
+}
+.seed-slot.you .team-label { color:#bbb; }
+
+/* seed number — smallest */
+.seed-num-small {
+  font-family:'DM Mono',monospace; font-size:9px; color:var(--border);
+  margin-top:6px; letter-spacing:.05em;
+}
+.seed-slot.you .seed-num-small { color:#555; }
+
+/* ── Bracket ── */
+.bracket-toggle { background:none; border:1px solid var(--border); padding:10px 20px; font-family:'DM Mono',monospace; font-size:11px; letter-spacing:.12em; text-transform:uppercase; cursor:pointer; color:var(--muted); transition:all .2s; border-radius:1px; margin-bottom:20px; }
+.bracket-toggle:hover { border-color:var(--ink); color:var(--ink); }
+.bracket-view { display:none; background:var(--cream); border:1px solid var(--border); border-radius:2px; padding:24px; margin-bottom:20px; overflow-x:auto; }
+.bracket-view.open { display:block; }
+.bracket-section-title { font-family:'Playfair Display',serif; font-size:15px; font-weight:700; margin-bottom:12px; color:var(--muted); }
+.bracket-section-title.second { margin-top:20px; padding-top:16px; border-top:1px solid var(--border); }
+.bracket-rooms { display:flex; flex-direction:column; gap:10px; min-width:480px; }
+.bracket-room { display:grid; grid-template-columns:72px 1fr 1fr 1fr 1fr; gap:7px; align-items:start; }
+.room-label { font-family:'DM Mono',monospace; font-size:10px; letter-spacing:.1em; text-transform:uppercase; color:var(--muted); text-align:right; padding-right:10px; padding-top:6px; }
+.bracket-seed { background:var(--room-bg); border:1px solid var(--border); border-radius:1px; padding:7px 8px; text-align:center; }
+.bracket-seed.hl { background:var(--ink); color:var(--paper); border-color:var(--ink); }
+.bracket-seed .bs-speakers { font-family:'DM Sans',sans-serif; font-size:11px; font-weight:600; line-height:1.3; word-break:break-word; overflow-wrap:anywhere; }
+.bracket-seed .bs-team { font-family:'DM Mono',monospace; font-size:9px; color:var(--muted); margin-top:2px; word-break:break-word; white-space:normal; line-height:1.3; }
+.bracket-seed .bs-num { font-family:'DM Mono',monospace; font-size:8px; color:var(--border); margin-top:2px; }
+.bracket-seed.hl .bs-team { color:#aaa; }
+.bracket-seed.hl .bs-num { color:#555; }
+
+.next-round-note { font-family:'DM Mono',monospace; font-size:11px; color:var(--muted); margin-top:14px; padding-top:14px; border-top:1px solid var(--border); }
+.error-msg { background:#fff0f0; border:1px solid #f5b8b8; border-left:3px solid var(--red); padding:14px 18px; font-family:'DM Mono',monospace; font-size:12px; color:var(--red); border-radius:1px; margin-top:12px; line-height:1.7; }
+
+/* ── Pipeline ── */
+.pipeline { display:flex; flex-direction:column; gap:8px; margin-top:12px; }
+.pipeline-step { display:flex; align-items:center; gap:12px; padding:10px 14px; background:var(--room-bg); border:1px solid var(--border); border-radius:1px; font-family:'DM Mono',monospace; font-size:12px; color:var(--muted); transition:all .3s; }
+.pipeline-step.active { background:var(--cream); border-color:var(--gold); color:var(--ink); }
+.pipeline-step.done { border-color:var(--green); color:var(--green); }
+.pipeline-step.fail { border-color:var(--red); color:var(--red); }
+.step-dot { width:20px; height:20px; border-radius:50%; background:var(--border); display:flex; align-items:center; justify-content:center; font-size:10px; flex-shrink:0; }
+.pipeline-step.active .step-dot { background:var(--gold); color:#fff; }
+.pipeline-step.done .step-dot { background:var(--green); color:#fff; }
+.pipeline-step.fail .step-dot { background:var(--red); color:#fff; }
+.spin { animation:spin 1s linear infinite; display:inline-block; }
+@keyframes spin{to{transform:rotate(360deg)}}
+.info-box { background:var(--room-bg); border:1px solid var(--border); padding:14px 16px; border-radius:1px; margin-bottom:20px; }
+.info-box .ib-label { font-family:'DM Mono',monospace; font-size:10px; letter-spacing:.12em; text-transform:uppercase; color:var(--gold); margin-bottom:8px; }
+footer { text-align:center; padding:24px; font-family:'DM Mono',monospace; font-size:10px; letter-spacing:.12em; color:var(--muted); border-top:1px solid var(--border); }
+</style>
+</head>
+<body>
+<div class="topbar"></div>
+<header>
+  <div class="eyebrow">British Parliamentary &middot; Outround Predictor</div>
+  <h1>BP Draw<span> Predictor</span></h1>
+  <p class="subtitle">Power-fold bracket predictions for any break structure</p>
+</header>
+
+<div class="container">
+  <div class="input-panel">
+    <div class="section-label">Input</div>
+    <div class="tabs">
+      <button class="tab-btn active" onclick="switchTab('link',this)">Tabbycat Link</button>
+      <button class="tab-btn" onclick="switchTab('manual',this)">Manual Seeds</button>
+    </div>
+
+    <!-- TABBYCAT LINK (default) -->
+    <div class="tab-content active" id="tab-link">
+      <div class="info-box">
+        <div class="ib-label">Smart Extraction</div>
+        <div class="hint" style="color:var(--ink)">
+          Tabbycat injects break data as <strong>window.vueData</strong> in the page source.
+          Fetched via CORS proxy — parses team names &amp; speaker names directly.
+        </div>
+      </div>
+      <div class="field">
+        <label>Tabbycat Break Page URL</label>
+        <input type="text" id="tabbycatUrl" placeholder="https://manzar26.calicotab.com/Manzar_2026/break/teams/open/">
+        <div class="hint">https://[tournament].calicotab.com/[slug]/break/teams/[category]/</div>
+      </div>
+      <div class="field" style="margin-top:4px">
+        <label>Your Seed Number</label>
+        <input type="number" id="yourSeedLink" min="1" placeholder="e.g. 5">
+      </div>
+      <button class="btn-primary" onclick="fetchAndPredict()">Fetch &amp; Predict &#x2192;</button>
+      <div id="fetchStatus"></div>
+      <div style="margin-top:20px;padding-top:16px;border-top:1px solid var(--border)">
+        <div class="hint"><strong style="color:var(--ink)">Fetch fails?</strong> Use Manual Seeds tab and paste the list by hand.</div>
+      </div>
+    </div>
+
+    <!-- MANUAL -->
+    <div class="tab-content" id="tab-manual">
+      <div class="field">
+        <label>Breaking teams in seed order — one per line</label>
+        <textarea id="seedList" placeholder="1. Team Alpha&#10;2. Team Beta&#10;3. Team Gamma&#10;...numbers optional"></textarea>
+        <div class="hint">One team per line. Speaker names only available via Tabbycat link.</div>
+      </div>
+      <div class="input-row">
+        <div class="field">
+          <label>Break Type</label>
+          <select id="breakType">
+            <option value="auto">Auto-detect from list</option>
+            <option value="4">4-team (Grand Final)</option>
+            <option value="6">6-team (Pre-Finals)</option>
+            <option value="8">8-team (Semifinals)</option>
+            <option value="12">12-team (Pre-Semifinals)</option>
+            <option value="16">16-team (Quarterfinals)</option>
+            <option value="24">24-team (Pre-Quarterfinals)</option>
+            <option value="32">32-team (Octofinals)</option>
+            <option value="48">48-team (Partial Dbl Octos)</option>
+            <option value="64">64-team (Double Octofinals)</option>
+          </select>
+        </div>
+        <div class="field">
+          <label>Your Seed Number</label>
+          <input type="number" id="yourSeed" min="1" placeholder="e.g. 11" oninput="onSeedChange()">
+        </div>
+      </div>
+      <button class="btn-primary" onclick="predict()">Predict My Draw &#x2192;</button>
+    </div>
+  </div>
+
+  <div id="results"></div>
+</div>
+
+<footer>BP DRAW PREDICTOR &middot; Power-fold seeding &middot; WUDC-standard logic</footer>
+
+<script>
+// ════════════════════════════════════════════════
+// STATE
+// ════════════════════════════════════════════════
+let currentTeams = [];   // [{name, speakers}]
+let currentBreakType = null;
+let bracketOpen = false;
+
+// ════════════════════════════════════════════════
+// TAB SWITCHING
+// ════════════════════════════════════════════════
+function switchTab(tab, btn) {
+  document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+  document.querySelectorAll('.tab-content').forEach(c => c.classList.remove('active'));
+  if (btn) btn.classList.add('active');
+  document.getElementById('tab-' + tab).classList.add('active');
+}
+
+// ════════════════════════════════════════════════
+// BREAK CONFIG TABLE
+//
+// Full breaks: everyone debates in one round.
+// Partial breaks: seeds 1..protected skip to next full round;
+//   seeds (protected+1)..total debate in the pre-round.
+//
+// Key invariant for partials:
+//   pre-round rooms  = debating/4
+//   next full break  = protected + (debating/4)*2
+//   next round rooms = next_full/4  = pre-round rooms  ✓ same count
+// ════════════════════════════════════════════════
+const BREAKS = {
+  4:  { full:true,  name:'Grand Final',               next:'Champions!',                        protected:0,  debating:0  },
+  6:  { full:false, name:'Pre-Finals',                 next:'Top 2 advance to Grand Final.',     protected:2,  debating:4,  protRound:'Grand Final'         },
+  8:  { full:true,  name:'Semifinals',                 next:'Top 2 advance to Grand Final.',     protected:0,  debating:0  },
+  12: { full:false, name:'Pre-Semifinals',             next:'Top 2 advance to Semifinals.',      protected:4,  debating:8,  protRound:'Semifinals'          },
+  16: { full:true,  name:'Quarterfinals',              next:'Top 2 advance to Semifinals.',      protected:0,  debating:0  },
+  24: { full:false, name:'Pre-Quarterfinals',          next:'Top 2 advance to Quarterfinals.',   protected:8,  debating:16, protRound:'Quarterfinals'       },
+  32: { full:true,  name:'Octofinals',                 next:'Top 2 advance to Quarterfinals.',   protected:0,  debating:0  },
+  48: { full:false, name:'Partial Double Octofinals',  next:'Top 2 advance to Octofinals.',      protected:16, debating:32, protRound:'Octofinals'          },
+  64: { full:true,  name:'Double Octofinals',          next:'Top 2 advance to Octofinals.',      protected:0,  debating:0  },
+};
+const VALID = Object.keys(BREAKS).map(Number);
+
+// ════════════════════════════════════════════════
+// FOLD LOGIC
+// Generic power-fold for any n divisible by 4.
+// Room i (1-indexed): [i,  n/2+1-i,  n/2+i,  n+1-i]
+// ════════════════════════════════════════════════
+function buildRooms(n) {
+  const h = n / 2, rooms = [];
+  for (let i = 1; i <= n / 4; i++)
+    rooms.push([i, h+1-i, h+i, n+1-i]);
+  return rooms;
+}
+
+// ════════════════════════════════════════════════
+// TEAM HELPERS
+// ════════════════════════════════════════════════
+function getTeam(seed) {
+  const t = currentTeams[seed - 1];
+  if (!t) return { name:'Team '+seed, speakers:'' };
+  return typeof t === 'string' ? { name:t, speakers:'' } : t;
+}
+function parseSeedList(raw) {
+  return raw.trim().split('\n').filter(l=>l.trim()).map((line,i) => ({
+    name: line.replace(/^\d+[\.\)\-\s]+/,'').trim() || ('Team '+(i+1)),
+    speakers: ''
+  }));
+}
+
+// ════════════════════════════════════════════════
+// MANUAL PREDICT
+// ════════════════════════════════════════════════
+function onSeedChange() { if (currentTeams.length && currentBreakType) predict(); }
+
+function predict() {
+  const raw  = document.getElementById('seedList').value;
+  const seed = parseInt(document.getElementById('yourSeed').value);
+  const sel  = document.getElementById('breakType').value;
+  let teams  = parseSeedList(raw);
+  let n      = sel !== 'auto' ? parseInt(sel) : teams.length;
+  if (!raw.trim() && sel !== 'auto')
+    teams = Array.from({length:n}, (_,i) => ({name:'Team '+(i+1), speakers:''}));
+  if (!n)             { showErr('Paste a seed list or choose a break type.'); return; }
+  if (!VALID.includes(n)) { showErr('Size '+n+' not supported. Valid: '+VALID.join(', ')+'.'); return; }
+  if (!seed||seed<1||seed>n) { showErr('Seed must be 1–'+n+'.'); return; }
+  while (teams.length < n) teams.push({name:'Team '+(teams.length+1), speakers:''});
+  currentTeams = teams.slice(0,n);
+  currentBreakType = n;
+  renderResults(n, seed);
+}
+function showErr(msg) { document.getElementById('results').innerHTML='<div class="error-msg">&#x26A0; '+msg+'</div>'; }
+
+// ════════════════════════════════════════════════
+// SLOT — 2×2 grid cell
+// speakers: big (15px bold)   — primary identity
+// team name: medium (11px)    — if speakers exist
+// #seed: tiny (9px)           — least prominent
+// ════════════════════════════════════════════════
+function slot(seed, yourSeed, label, overrideTeam) {
+  const isYou = seed === yourSeed;
+  const t = overrideTeam || getTeam(seed);
+  const primary = t.speakers ? t.speakers : t.name;
+  const secondary = t.speakers ? '<div class="team-label">'+t.name+'</div>' : '';
+  return '<div class="seed-slot'+(isYou?' you':'')+'">'+
+    '<div class="position-label">'+label+'</div>'+
+    '<div class="speakers">'+primary+'</div>'+
+    secondary+
+    '<div class="seed-num-small">#'+seed+'</div>'+
+  '</div>';
+}
+
+// ════════════════════════════════════════════════
+// RENDER RESULTS
+// ════════════════════════════════════════════════
+function renderResults(n, yourSeed) {
+  bracketOpen = false;
+  const cfg = BREAKS[n];
+  const el  = document.getElementById('results');
+  cfg.full ? renderFull(el, n, yourSeed, cfg) : renderPartial(el, n, yourSeed, cfg);
+}
+
+// ── Full break ────────────────────────────────
+function renderFull(el, n, yourSeed, cfg) {
+  const rooms  = buildRooms(n);
+  const myRoom = rooms.find(r => r.includes(yourSeed));
+  const opps   = myRoom.filter(s => s !== yourSeed);
+  el.innerHTML =
+    '<div class="result-panel"><div class="result-card active-room">'+
+    '<span class="status-badge badge-debating">Debating</span>'+
+    '<div class="round-name">'+cfg.name+'</div>'+
+    '<div class="result-summary">You are <strong>Seed #'+yourSeed+'</strong> in a '+n+'-team break. '+
+    'You face <strong>'+opps.map(s=>'Seed #'+s).join(', ')+'</strong>.</div>'+
+    '<div class="room-display">'+myRoom.map(s=>slot(s,yourSeed,s===yourSeed?'You':'Opponent')).join('')+'</div>'+
+    '<div class="next-round-note">'+cfg.next+'</div></div>'+
+    bracketToggleBtn()+
+    '<div class="bracket-view" id="bracketView">'+fullBracketHTML(rooms,yourSeed,cfg.name)+'</div></div>';
+}
+
+// ── Partial break ─────────────────────────────
+function renderPartial(el, n, yourSeed, cfg) {
+  const prot = cfg.protected;
+  const deb  = cfg.debating;
+
+  // Pre-round: debating pool uses fold of deb teams, then offset by prot
+  const preRooms = buildRooms(deb);
+
+  // Next full break:  protected + (pre-rooms * 2 advancers)
+  const nextN    = prot + preRooms.length * 2;   // always equals prot + deb/2
+  const nextRooms = buildRooms(nextN);
+  // nextRooms.length === preRooms.length  (invariant verified above)
+
+  if (yourSeed <= prot) {
+    // ── PROTECTED ──
+    const myNextRoom = nextRooms.find(r => r.includes(yourSeed));
+    const opps = myNextRoom.filter(s => s !== yourSeed);
+
+    el.innerHTML =
+      '<div class="result-panel"><div class="result-card protected">'+
+      '<span class="status-badge badge-protected">Protected &#x2014; Skips '+cfg.name+'</span>'+
+      '<div class="round-name">'+cfg.protRound+'</div>'+
+      '<div class="result-summary">You are <strong>Seed #'+yourSeed+'</strong> &#x2014; protected. '+
+      'You bypass '+cfg.name+' and enter <strong>'+cfg.protRound+'</strong> directly.<br>'+
+      'Projected opponents: <strong>'+opps.map(s=>'#'+s).join(', ')+'</strong> (depends on '+cfg.name+' results).</div>'+
+      '<div class="hint" style="margin-bottom:10px;text-transform:uppercase;letter-spacing:.1em;font-size:10px">Projected '+cfg.protRound+' Room</div>'+
+      '<div class="room-display">'+
+      myNextRoom.map(s => {
+        const isProt = s <= prot;
+        const lbl    = s === yourSeed ? 'You' : isProt ? 'Protected' : 'Advancing';
+        const over   = !isProt ? {name:'&#x2265;'+s+' winner', speakers:''} : null;
+        return slot(s, yourSeed, lbl, over);
+      }).join('')+
+      '</div>'+
+      '<div class="next-round-note">Exact opponents set after '+cfg.name+'.</div></div>'+
+      bracketToggleBtn()+
+      '<div class="bracket-view" id="bracketView">'+partialBracketHTML(n,yourSeed,cfg,preRooms,nextRooms)+'</div></div>';
+
+  } else {
+    // ── DEBATING IN PRE-ROUND ──
+    const rem    = yourSeed - prot;  // position within debating pool (1-based)
+    const myPre  = preRooms.find(r => r.includes(rem));
+    const actual = myPre.map(s => s + prot);
+    const opps   = actual.filter(s => s !== yourSeed);
+
+    el.innerHTML =
+      '<div class="result-panel"><div class="result-card active-room">'+
+      '<span class="status-badge badge-debating">Debating</span>'+
+      '<div class="round-name">'+cfg.name+'</div>'+
+      '<div class="result-summary">You are <strong>Seed #'+yourSeed+'</strong> in a '+n+'-team break. '+
+      'You face <strong>'+opps.map(s=>'Seed #'+s).join(', ')+'</strong> in '+cfg.name+'.</div>'+
+      '<div class="room-display">'+actual.map(s=>slot(s,yourSeed,s===yourSeed?'You':'Opponent')).join('')+'</div>'+
+      '<div class="next-round-note">'+cfg.next+'</div></div>'+
+      bracketToggleBtn()+
+      '<div class="bracket-view" id="bracketView">'+partialBracketHTML(n,yourSeed,cfg,preRooms,nextRooms)+'</div></div>';
+  }
+}
+
+function bracketToggleBtn() {
+  return '<button class="bracket-toggle" onclick="toggleBracket()">+ Show Full Bracket</button>';
+}
+function toggleBracket() {
+  bracketOpen = !bracketOpen;
+  document.getElementById('bracketView')?.classList.toggle('open', bracketOpen);
+  const btn = document.querySelector('.bracket-toggle');
+  if (btn) btn.textContent = bracketOpen ? '− Hide Bracket' : '+ Show Full Bracket';
+}
+
+// ════════════════════════════════════════════════
+// BRACKET HTML
+// ════════════════════════════════════════════════
+function bseed(seed, yourSeed, overrideTeam) {
+  const t  = overrideTeam || getTeam(seed);
+  const hl = seed === yourSeed;
+  return '<div class="bracket-seed'+(hl?' hl':'')+'">'+
+    '<div class="bs-speakers">'+(t.speakers||t.name)+'</div>'+
+    (t.speakers?'<div class="bs-team">'+t.name+'</div>':'')+
+    '<div class="bs-num">#'+seed+'</div>'+
+  '</div>';
+}
+
+function roomRow(roomIdx, seeds, yourSeed, overrides) {
+  return '<div class="bracket-room">'+
+    '<div class="room-label">Room '+(roomIdx+1)+'</div>'+
+    seeds.map((s,j) => bseed(s, yourSeed, overrides?overrides[j]:null)).join('')+
+  '</div>';
+}
+
+function fullBracketHTML(rooms, yourSeed, title) {
+  return '<div class="bracket-section-title">'+title+' &#x2014; Full Bracket</div>'+
+    '<div class="bracket-rooms">'+
+    rooms.map((r,i) => roomRow(i, r, yourSeed, null)).join('')+
+    '</div>';
+}
+
+function partialBracketHTML(n, yourSeed, cfg, preRooms, nextRooms) {
+  const prot = cfg.protected;
+
+  // Pre-round section
+  let h = '<div class="bracket-section-title">'+cfg.name+' &#x2014; Seeds '+(prot+1)+'&#x2013;'+n+'</div>'+
+    '<div class="bracket-rooms">';
+  preRooms.forEach((room, i) => {
+    h += roomRow(i, room.map(s => s+prot), yourSeed, null);
+  });
+  h += '</div>';
+
+  // Next round (projected) section
+  h += '<div class="bracket-section-title second">'+cfg.protRound+' &#x2014; Protected Seeds 1&#x2013;'+prot+'</div>'+
+    '<div class="bracket-rooms">';
+  nextRooms.forEach((room, i) => {
+    const overrides = room.map(s => s > prot ? {name:'&#x2265;'+s+' winner', speakers:''} : null);
+    h += roomRow(i, room, yourSeed, overrides);
+  });
+  h += '</div>';
+  return h;
+}
+
+// ════════════════════════════════════════════════
+// PIPELINE UI
+// ════════════════════════════════════════════════
+function pipelineHTML(steps) {
+  return '<div class="pipeline">'+steps.map((s,i) => {
+    const dot = s.state==='done'?'&#x2713;': s.state==='active'?'<span class="spin">&#x27F3;</span>': s.state==='fail'?'&#x2715;':(i+1);
+    return '<div class="pipeline-step '+s.state+'"><div class="step-dot">'+dot+'</div><span>'+s.label+'</span></div>';
+  }).join('')+'</div>';
+}
+
+// ════════════════════════════════════════════════
+// TABBYCAT FETCH
+// window.vueData = { tablesData:[...] }
+// Outer object uses unquoted JS keys — not valid JSON.
+// Fix: extract the tablesData ARRAY via balanced-bracket walk (it IS valid JSON).
+// Speaker names in popover.content[x].text where content item has no "link" key.
+// Multiple proxy fallback; no AbortSignal (causes "cannot clone" bug in some browsers).
+// ════════════════════════════════════════════════
+function decodeEntities(s) {
+  return s.replace(/&amp;/g,'&').replace(/&lt;/g,'<').replace(/&gt;/g,'>')
+          .replace(/&quot;/g,'"').replace(/&#39;/g,"'").replace(/\s+/g,' ').trim();
+}
+
+function extractTablesData(html) {
+  const m = html.match(/tablesData\s*:\s*(\[)/);
+  if (!m) return null;
+  const start = html.indexOf(m[1], html.indexOf('tablesData'));
+  let depth=0, end=-1;
+  for (let i=start; i<Math.min(start+1000000,html.length); i++) {
+    if (html[i]==='[') depth++;
+    else if (html[i]===']') { depth--; if (depth===0) { end=i+1; break; } }
+  }
+  if (end===-1) return null;
+  try { return JSON.parse(html.slice(start,end)); } catch(e) { return null; }
+}
+
+function teamsFromTables(tables) {
+  const teams=[];
+  for (const tbl of tables) {
+    for (const row of (tbl.data||[])) {
+      const cell = row.find(c => typeof c==='object' && c.class && c.class.includes('team-name'));
+      if (!cell||!cell.text) continue;
+      const name = decodeEntities(cell.text.trim());
+      let speakers = '';
+      const content = cell.popover?.content;
+      if (Array.isArray(content)) {
+        const spk = content.find(c => c.text && !c.link);
+        if (spk) speakers = decodeEntities(spk.text.trim());
+      }
+      if (name) teams.push({name, speakers});
+    }
+    if (teams.length>=4) break;
+  }
+  return teams;
+}
+
+function teamsFromRegex(html) {
+  const teams=[];
+  const re=/"sort"\s*:\s*"([^"]+)"\s*,\s*"class"\s*:\s*"team-name/g;
+  let m;
+  while ((m=re.exec(html))!==null) {
+    const name=decodeEntities(m[1]);
+    if (name&&!teams.find(t=>t.name===name)) teams.push({name,speakers:''});
+  }
+  return teams;
+}
+
+async function fetchWithProxies(targetUrl) {
+  const proxies = [
+    ['https://api.allorigins.win/get?url='+encodeURIComponent(targetUrl), true],
+    ['https://corsproxy.io/?'+encodeURIComponent(targetUrl), false],
+    ['https://api.codetabs.com/v1/proxy?quest='+encodeURIComponent(targetUrl), false],
+    ['https://thingproxy.freeboard.io/fetch/'+targetUrl, false],
+  ];
+  let lastErr=null;
+  for (const [proxyUrl, wrapped] of proxies) {
+    try {
+      const resp = await Promise.race([
+        fetch(proxyUrl, {mode:'cors'}),
+        new Promise((_,rej) => setTimeout(()=>rej(new Error('timeout')),14000))
+      ]);
+      if (!resp.ok) { lastErr=new Error('HTTP '+resp.status); continue; }
+      let html;
+      if (wrapped) {
+        const json=await resp.json();
+        const code=json?.status?.http_code??json?.status??200;
+        if (code&&code!==200&&code!=='200') throw new Error('Page returned HTTP '+code);
+        html=json?.contents||'';
+      } else {
+        html=await resp.text();
+      }
+      if (!html||html.length<500) { lastErr=new Error('Empty response'); continue; }
+      return html;
+    } catch(e) { lastErr=e; }
+  }
+  throw new Error('All proxies failed. Last: '+(lastErr?.message||'unknown'));
+}
+
+async function fetchAndPredict() {
+  const url  = document.getElementById('tabbycatUrl').value.trim();
+  const seed = parseInt(document.getElementById('yourSeedLink').value);
+  const statusEl = document.getElementById('fetchStatus');
+  statusEl.innerHTML='';
+  if (!url) { statusEl.innerHTML='<div class="error-msg">Please enter a Tabbycat URL.</div>'; return; }
+
+  statusEl.innerHTML=pipelineHTML([
+    {label:'Fetching page (trying proxies…)',state:'active'},
+    {label:'Extracting tablesData JSON',state:'wait'},
+    {label:'Parsing teams &amp; speakers',state:'wait'},
+  ]);
+
+  try {
+    const html=await fetchWithProxies(url);
+
+    statusEl.innerHTML=pipelineHTML([
+      {label:'Page fetched ('+Math.round(html.length/1024)+' KB)',state:'done'},
+      {label:'Extracting tablesData JSON',state:'active'},
+      {label:'Parsing teams &amp; speakers',state:'wait'},
+    ]);
+
+    let teams=[], method='';
+    const tables=extractTablesData(html);
+    if (tables) {
+      teams=teamsFromTables(tables);
+      method='vueData JSON'+(teams.some(t=>t.speakers)?' + speakers':'');
+    }
+    if (teams.length<4) {
+      teams=teamsFromRegex(html);
+      method='regex fallback';
+    }
+
+    statusEl.innerHTML=pipelineHTML([
+      {label:'Page fetched',state:'done'},
+      {label:'Extracted via '+method,state:'done'},
+      {label:'Parsing…',state:'active'},
+    ]);
+
+    if (teams.length<4) throw new Error(
+      'Only found '+teams.length+' team(s). The page may require login — try Manual Seeds.'
+    );
+    const n=teams.length;
+    if (!VALID.includes(n)) throw new Error(
+      'Found '+n+' teams — supported: '+VALID.join(', ')+'.'
+    );
+
+    const hasSpeakers=teams.some(t=>t.speakers);
+    statusEl.innerHTML=pipelineHTML([
+      {label:'Page fetched',state:'done'},
+      {label:'Extracted via '+method,state:'done'},
+      {label:'Parsed '+n+' teams'+(hasSpeakers?' with speaker names':'')+' &#x2714;',state:'done'},
+    ]);
+
+    currentTeams=teams; currentBreakType=n;
+    document.getElementById('seedList').value=teams.map((t,i)=>(i+1)+'. '+t.name).join('\n');
+    if (seed) document.getElementById('yourSeed').value=seed;
+
+    if (seed&&seed>=1&&seed<=n) {
+      renderResults(n, seed);
+    } else {
+      const b=BREAKS[n];
+      document.getElementById('results').innerHTML=
+        '<div class="result-card" style="border-left:3px solid var(--gold)">'+
+        '<span class="status-badge badge-success">&#x2713; '+n+' teams loaded</span>'+
+        '<div class="round-name" style="font-size:18px;margin-bottom:8px">'+(b?b.name:n+'-team break')+'</div>'+
+        '<div class="result-summary">Enter your seed number above and click <strong>Fetch &amp; Predict</strong>.</div></div>';
+    }
+
+  } catch(e) {
+    statusEl.innerHTML=pipelineHTML([
+      {label:'Fetch attempt',state:'fail'},
+      {label:'Extraction',state:'wait'},
+      {label:'Parsing',state:'wait'},
+    ])+'<div class="error-msg">&#x26A0; '+e.message+'</div>';
+  }
+}
+</script>
+</body>
+</html>
