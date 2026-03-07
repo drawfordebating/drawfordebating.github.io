@@ -352,6 +352,39 @@ function renderFull(el, n, yourSeed, cfg) {
 }
 
 // ── Partial break ─────────────────────────────
+function feederRoomHTML(seedThreshold, cfg) {
+
+  if (!seedThreshold) return '';
+
+  const prot = cfg.protected;
+  const deb  = cfg.debating;
+
+  const preRooms = buildRooms(deb);
+
+  const rem = seedThreshold - prot;
+  const room = preRooms.find(r => r.includes(rem));
+
+  if (!room) return '';
+
+  const actualSeeds = room.map(s => s + prot);
+
+  return `
+  <div class="result-card" style="border-left:3px solid var(--muted)">
+    <div class="round-name" style="font-size:18px;margin-bottom:6px">
+      ${cfg.name} — Feeder Room
+    </div>
+
+    <div class="result-summary">
+      Winner of this room advances to face you in <strong>${cfg.protRound}</strong>.
+    </div>
+
+    <div class="room-display">
+      ${actualSeeds.map(s => slot(s, -1, 'Debating')).join('')}
+    </div>
+  </div>
+  `;
+}
+
 function renderPartial(el, n, yourSeed, cfg) {
   const prot = cfg.protected;
   const deb  = cfg.debating;
@@ -367,6 +400,8 @@ function renderPartial(el, n, yourSeed, cfg) {
   if (yourSeed <= prot) {
     // ── PROTECTED ──
     const myNextRoom = nextRooms.find(r => r.includes(yourSeed));
+    const feederSeed = myNextRoom.find(s => s > prot);
+    const feederRoom = feederRoomHTML(feederSeed, cfg);
     const opps = myNextRoom.filter(s => s !== yourSeed);
 
     el.innerHTML =
@@ -385,7 +420,7 @@ function renderPartial(el, n, yourSeed, cfg) {
         return slot(s, yourSeed, lbl, over);
       }).join('')+
       '</div>'+
-      '<div class="next-round-note">Exact opponents set after '+cfg.name+'.</div></div>'+
+      '<div class="next-round-note">Exact opponents set after '+cfg.name+'.</div></div>'+feederRoom+
       bracketToggleBtn()+
       '<div class="bracket-view" id="bracketView">'+partialBracketHTML(n,yourSeed,cfg,preRooms,nextRooms)+'</div></div>';
 
